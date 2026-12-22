@@ -1,16 +1,16 @@
 {
   "fan-in": {
     "arborescent.call_facts": 8,
-    "arborescent.domain": 66,
+    "arborescent.domain": 67,
     "arborescent.engine": 13,
-    "arborescent.facts": 22,
+    "arborescent.facts": 23,
     "arborescent.package_model": 20,
     "arborescent.ports": 35,
     "arborescent.rule_context": 8,
     "arborescent.rules": 13
   },
   "closure": {
-    "arborescent.__main__": 103
+    "arborescent.__main__": 105
   },
   "growth": [
     {
@@ -76,6 +76,14 @@
         "fan-in: arborescent.facts grew from 20 to 22",
         "fan-in: arborescent.rule_context is not in the baseline (8)",
         "closure: arborescent.__main__ grew from 100 to 103"
+      ]
+    },
+    {
+      "reason": "Rust port discovery: new modules rust_syntax and rust_port_reader",
+      "added": [
+        "fan-in: arborescent.domain grew from 66 to 67",
+        "fan-in: arborescent.facts grew from 22 to 23",
+        "closure: arborescent.__main__ grew from 103 to 105"
       ]
     }
   ]

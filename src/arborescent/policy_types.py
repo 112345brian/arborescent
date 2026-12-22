@@ -179,6 +179,7 @@ class PortDiscovery:
 
     list_path: str | None = None  # where the list is committed, relative to the root; no staleness check without it
     allow: tuple[tuple[str, str], ...] = ()  # (port, reason) of ports with no implementation
+    rust: tuple[str, ...] = ()  # folders holding a `Cargo.toml` whose crates are read too
 
 
 @dataclass(frozen=True)

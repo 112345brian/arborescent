@@ -95,6 +95,7 @@ class ScanData:
     misplaced_dev_tools: tuple[tuple[str, str], ...] = ()  # (module, path): annotated as dev tooling, outside every `dev_tools` path
     excluded_modules: dict[str, ModuleInfo] = field(default_factory=lambda: {})  # files under `exclude`, parsed only for `mixed-purity` (#173)
     test_facts: dict[str, SourceFacts] = field(default_factory=lambda: {})  # path -> facts of the patch practices' tests folders (#226, #215)
+    rust_files: dict[str, str] = field(default_factory=lambda: {})  # path -> text of `.rs` and `Cargo.toml`, only when `ports.rust` is set
 
 
 def _load_cache(cache_file: Path | None) -> dict[str, list[Any]]:
@@ -221,7 +222,20 @@ class FsScanner:
         return ScanData(
             known, modules, entry, paths, parsed, excluded, noise_files, unclassified,
             vendor_folders, arbor_index, scope_by_module, dev_tool_modules, misplaced, excluded_modules, test_facts,
+            self._rust_files(policy, root) if only is None else {},
         )
+
+    def _rust_files(self, policy: Policy, root: Path) -> dict[str, str]:
+        """The Rust sources and manifests port discovery reads; ``exclude`` and skipped folders apply as they do to Python."""
+        if policy.ports is None or not policy.ports.rust:
+            return {}
+        all_paths, tracked = _listed_paths(root, self._runner)
+        excluded = (*policy.exclude, *_child_policy_paths(root, policy))
+        return {
+            rel: (root / rel).read_text(encoding="utf-8-sig", errors="replace")
+            for rel in all_paths
+            if (rel.endswith(".rs") or rel.rpartition("/")[2] == "Cargo.toml") and not is_skipped(rel, policy, tracked, excluded)
+        }
 
     def _test_facts(
         self, policy: Policy, root: Path, modules: dict[str, ModuleInfo], cache: dict[str, list[Any]],

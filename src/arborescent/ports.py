@@ -246,6 +246,9 @@ class ScanResult(Protocol):
     def test_facts(self) -> Mapping[str, SourceFacts]: ...  # path -> facts of the patch practices' tests folders (#226, #215)
 
     @property
+    def rust_files(self) -> Mapping[str, str]: ...  # path -> text of `.rs` and `Cargo.toml`, for `ports.rust` only
+
+    @property
     def noise_files(self) -> Sequence[str]: ...  # tracked Python files found below NOISE_DIRS
 
     @property

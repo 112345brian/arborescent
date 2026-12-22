@@ -13,7 +13,7 @@ from .rule_context import RuleContext
 def run_ports(policy: Policy, root: Path, svc: Services) -> int:
     scan = svc.scanner.scan(policy, root)
     context = RuleContext(policy, scan.arbor_index, scan.scope_by_module, frozenset(scan.dev_tool_modules))
-    text = port_list(context, scan.modules)
+    text = port_list(context, scan.modules, scan.rust_files)
     path = policy.ports.list_path if policy.ports is not None else None
     if path is None:
         print(text, end="")

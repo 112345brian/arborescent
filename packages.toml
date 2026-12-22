@@ -165,6 +165,14 @@ path = "src/arborescent/port_rules.py"
 role = "source"
 
 [[packages.paths]]
+path = "src/arborescent/rust_port_reader.py"
+role = "source"
+
+[[packages.paths]]
+path = "src/arborescent/rust_syntax.py"
+role = "source"
+
+[[packages.paths]]
 path = "src/arborescent/call_facts.py"
 role = "source"
 

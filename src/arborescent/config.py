@@ -79,6 +79,7 @@ from .ratchet_config import ratchet_specs
 _LITERAL_NAME = re.compile(r"[A-Za-z_][\w.\-]{0,79}")  # mirrors the scanner: only identifier-like strings are recorded
 
 _DOTTED_NAME = re.compile(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)+")  # a module path and a name: `construct_only` targets
+_RUST_PATH = re.compile(r"[A-Za-z_]\w*(::[A-Za-z_]\w*)+")  # a crate, its modules and a name: a Rust port in `ports.allow`
 _CALL_PATTERN = re.compile(r"[A-Za-z_]\w*(\.(?!\d)[\w*]+)+")  # a dotted callee, `*` allowed after the first part: `call_allowlist`
 _METHOD_PATTERN = re.compile(r"\*\.(?!\d)\w+")  # `*.record`: any receiver's method, `companion` only
 
@@ -1238,15 +1239,23 @@ def _ports(raw: Mapping[str, Any]) -> PortDiscovery | None:
     if not isinstance(table, Mapping):
         raise PolicyError("`ports` must be a table: [tool.arborescent.ports]")
     table = cast("Mapping[str, Any]", table)
-    if unknown := set(table) - {"list", "allow"}:
+    if unknown := set(table) - {"list", "allow", "rust"}:
         raise PolicyError(f"unknown key in `ports`: {sorted(unknown)}")
     path = table.get("list")
-    if path is not None and (
-        not isinstance(path, str) or not path.strip() or "\0" in path or path.startswith(("/", "\\")) or ":" in path
-        or ".." in path.replace("\\", "/").split("/") or path.endswith(("/", "\\"))
-    ):
+    if path is not None and (not _inside_repository(path) or path.endswith(("/", "\\"))):
         raise PolicyError("`ports.list` must be a file path inside the repository, e.g. \"docs/ports.md\"")
-    return PortDiscovery(path, _port_allowances(table))
+    rust = table.get("rust", [])
+    if not isinstance(rust, list) or not all(_inside_repository(each) for each in cast("list[object]", rust)):
+        raise PolicyError("`ports.rust` must be a list of folders inside the repository that hold a Cargo.toml, e.g. [\".\"]")
+    folders = tuple(dict.fromkeys(each.replace("\\", "/") for each in cast("list[str]", rust)))
+    return PortDiscovery(path, _port_allowances(table), folders)
+
+
+def _inside_repository(path: object) -> bool:
+    return (
+        isinstance(path, str) and bool(path.strip()) and "\0" not in path and not path.startswith(("/", "\\")) and ":" not in path
+        and ".." not in path.replace("\\", "/").split("/")
+    )
 
 
 def _port_allowances(table: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
@@ -1256,8 +1265,8 @@ def _port_allowances(table: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
     out: list[tuple[str, str]] = []
     for entry in cast("list[Mapping[str, Any]]", entries):
         port, reason = entry.get("port"), entry.get("reason")
-        if set(entry) - {"port", "reason"} or not isinstance(port, str) or not _DOTTED_NAME.fullmatch(port):
-            raise PolicyError("`ports.allow` takes a `port` (the dotted name of a Protocol or abstract class) and a `reason`")
+        if set(entry) - {"port", "reason"} or not isinstance(port, str) or not (_DOTTED_NAME.fullmatch(port) or _RUST_PATH.fullmatch(port)):
+            raise PolicyError("`ports.allow` takes a `port` (the dotted name of a Protocol or abstract class, or a Rust trait path) and a `reason`")
         if not isinstance(reason, str) or not reason.strip():
             raise PolicyError(f"`ports.allow` {port!r} needs a written `reason`; an exemption without one is not allowed")
         out.append((port, " ".join(reason.split())))
