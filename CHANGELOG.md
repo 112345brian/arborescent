@@ -13,6 +13,8 @@
   a structural match must take the calls the port allows (parameter names and counts), not only share member names. A
   field annotated as plain data no longer stands for a method. An existing entry can change result; `exclude` removes a
   match you do not want.
+- Development only: the test suite runs in parallel (`pytest-xdist`, added to the `dev` extra; reinstall it in an existing
+  environment, or `pytest` rejects `-n`). The package still has no runtime dependencies.
 
 ## 0.10.0 — 2026-11-27
 
