@@ -3,7 +3,7 @@ implementation, as ``port_record`` records.
 
 A crate is read from its roots through its ``mod`` declarations, so a file nothing declares is not compiled and not read.
 Names are Rust paths (``demo::time::Clock``), followed through ``use``, ``crate``, ``self``, ``super`` and the other crates
-read. What a macro writes is not seen; test-only items, test doubles and integration tests are not production code."""
+read. Of what a macro writes only its ``mod`` declarations are seen; test-only items, test doubles and integration tests are not production code."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from .rust_syntax import (
     Group,
     Impl,
     Items,
+    Mod,
     RustSyntaxError,
     Token,
     Tree,
@@ -34,11 +35,10 @@ __all__ = ["crate_roots", "rust_ports"]
 ModulePath = tuple[str, ...]  # (crate name, module, ...)
 
 
-@dataclass(frozen=True)
+@dataclass
 class _Module:
-    path: str  # the file holding it
-    items: Items
-    doc: str
+    doc: str = ""
+    parts: list[tuple[str, Items]] = field(default_factory=lambda: list[tuple[str, Items]]())  # (file, items); one per declaration
     children: set[str] = field(default_factory=lambda: set[str]())
 
 
@@ -127,6 +127,7 @@ class _Crates:
         self.modules: dict[ModulePath, _Module] = {}
         self.aliases: dict[ModulePath, ModulePath] = {}  # a file two crates declare is read once, under the first
         self.problems: list[tuple[str, str]] = []
+        self._macros: dict[tuple[str, str], tuple[Mod, ...]] = {}  # (crate, macro name) -> the modules it declares
         self._claimed: dict[str, ModulePath] = {}
         roots = crate_roots(files, folders)
         self.names = {name for name, _ in roots}
@@ -148,30 +149,40 @@ class _Crates:
             self._add(at, path, below, items, items.doc or doc)
 
     def _add(self, at: ModulePath, path: str, below: str, items: Items, doc: str) -> None:
-        self.modules[at] = _Module(path, items, doc)
+        module = self.modules.setdefault(at, _Module())  # two `cfg` variants of one module are both read
+        module.doc = module.doc or doc
+        module.parts.append((path, items))
+        self._macros |= {(at[0], name): mods for name, mods in items.macros if mods}
         for mod in items.mods:
-            if mod.test_only:
-                continue
-            child = (*at, mod.name)
-            self.modules[at].children.add(mod.name)
-            if mod.items is not None:
-                if not mod.items.test_only:
-                    self._add(child, path, _folder(below, mod.path or mod.name), mod.items, mod.items.doc or mod.doc)
-                continue
-            if mod.path:
-                target = _folder(posixpath.dirname(path), mod.path)
-                inside = posixpath.dirname(target)
-            else:
-                target = _folder(below, f"{mod.name}.rs")
-                inside = _folder(below, mod.name)
-                if target not in self.files:
-                    target = _folder(below, mod.name, "mod.rs")
-            if target in self.files:  # an excluded or generated file is not there to read
-                self._file(child, target, inside, mod.doc)
+            self._declare(at, path, below, mod)
+        for name, test_only in items.calls:  # after the modules above, one of which may define the macro
+            for mod in () if test_only else self._macros.get((at[0], name), ()):
+                self._declare(at, path, below, mod)
+
+    def _declare(self, at: ModulePath, path: str, below: str, mod: Mod) -> None:
+        """Read the module ``mod`` that module ``at``, in file ``path``, declares."""
+        if mod.test_only:
+            return
+        child = _child(at, mod.name)
+        self.modules[at].children.add(mod.name)
+        if mod.items is not None:
+            if not mod.items.test_only:
+                self._add(child, path, _folder(below, mod.path or mod.name), mod.items, mod.items.doc or mod.doc)
+            return
+        if mod.path:
+            target = _folder(posixpath.dirname(path), mod.path)
+            inside = posixpath.dirname(target)
+        else:
+            target = _folder(below, f"{mod.name}.rs")
+            inside = _folder(below, mod.name)
+            if target not in self.files:
+                target = _folder(below, mod.name, "mod.rs")
+        if target in self.files:  # an excluded or generated file is not there to read
+            self._file(child, target, inside, mod.doc)
 
     def is_trait(self, key: ModulePath) -> bool:
         module = self.modules.get(key[:-1])
-        return module is not None and any(each.name == key[-1] for each in module.items.traits if not each.test_only)
+        return module is not None and any(each.name == key[-1] for _, items in module.parts for each in items.traits if not each.test_only)
 
     def _member(self, at: ModulePath, name: str, seen: set[tuple[ModulePath, str]]) -> ModulePath | None:
         """What ``name`` means inside module ``at``: its own item, or one it imports."""
@@ -182,18 +193,19 @@ class _Crates:
         seen.add((at, name))
         if name in module.children:
             return self.aliases.get((*at, name), (*at, name))
-        if name in module.items.types or any(each.name == name for each in module.items.traits):
+        if any(name in items.types or any(each.name == name for each in items.traits) for _, items in module.parts):
             return (*at, name)
         return self._imported(at, module, name, seen)
 
     def _imported(self, at: ModulePath, module: _Module, name: str, seen: set[tuple[ModulePath, str]]) -> ModulePath | None:
         """``name`` as ``at`` gets it from elsewhere: a ``use`` that names it, a crate, then a glob."""
-        for use in module.items.uses:
+        uses = [use for _, items in module.parts for use in items.uses]
+        for use in uses:
             if use.alias == name:
                 return self.absolute(at, use.path, seen)
         if name in self.names:
             return (name,)
-        for use in module.items.uses:
+        for use in uses:
             if use.alias:
                 continue
             source = self.absolute(at, use.path, seen)
@@ -276,7 +288,7 @@ def _target(crates: _Crates, at: ModulePath, impl: Impl) -> tuple[str, str, str]
 def _implementations(crates: _Crates) -> dict[ModulePath, set[Implementation]]:
     out: dict[ModulePath, set[Implementation]] = {}
     for at, module in crates.modules.items():
-        for impl in module.items.impls:
+        for path, impl in [(path, impl) for path, items in module.parts for impl in items.impls]:
             if impl.test_only:
                 continue
             trait = crates.absolute(at, impl.trait)
@@ -284,7 +296,7 @@ def _implementations(crates: _Crates) -> dict[ModulePath, set[Implementation]]:
                 continue
             name, how, type_name = _target(crates, at, impl)
             if PortBinding(name).counts(".".join(at), type_name):
-                out.setdefault(trait, set()).add(Implementation(name, how, module.path))
+                out.setdefault(trait, set()).add(Implementation(name, how, path))
     return out
 
 
@@ -295,18 +307,19 @@ def rust_ports(files: Mapping[str, str], folders: Sequence[str]) -> PortSet:
     crates = _Crates(files, folders)
     found = _implementations(crates)
     ports = {
-        (*at, trait.name): (trait, module)
+        (*at, trait.name): (trait, path, module.doc)
         for at, module in crates.modules.items()
-        for trait in module.items.traits
+        for path, items in module.parts
+        for trait in items.traits
         if trait.has_method and not trait.test_only and PortBinding("::".join(at)).counts(".".join(at), trait.name)
     }
     per_module = Counter(key[:-1] for key in ports)
     records = tuple(
         PortRecord(
-            "rust", "::".join(key), "trait", module.path,
-            first_paragraph(trait.doc) or (first_paragraph(module.doc) if per_module[key[:-1]] == 1 else ""),
+            "rust", "::".join(key), "trait", path,
+            first_paragraph(trait.doc) or (first_paragraph(module_doc) if per_module[key[:-1]] == 1 else ""),
             tuple(sorted(found.get(key, ()))),
         )
-        for key, (trait, module) in sorted(ports.items())
+        for key, (trait, path, module_doc) in sorted(ports.items())
     )
     return PortSet(records, crates.resolve_name, problems=tuple(crates.problems))

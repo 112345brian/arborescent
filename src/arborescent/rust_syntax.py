@@ -1,8 +1,8 @@
 """The item structure of one Rust file, without a parser dependency: modules, traits, impls, ``use`` paths and doc comments.
 
 Only what port discovery reads. A token is classified (comments, strings, raw strings, lifetimes), brackets are matched into
-trees, and the items of the file and of its inline modules are read off them. Function bodies are never entered, and a macro
-invocation is opaque, so items written inside either are not seen."""
+trees, and the items of the file and of its inline modules are read off them. Function bodies are never entered. From a macro
+only the ``mod`` declarations are read, so other items written inside a function or a macro are not seen."""
 
 from __future__ import annotations
 
@@ -74,6 +74,8 @@ class Items:
     types: tuple[str, ...] = ()  # structs, enums, unions and type aliases
     doc: str = ""  # `//!`
     test_only: bool = False  # `#![cfg(test)]`
+    macros: tuple[tuple[str, tuple[Mod, ...]], ...] = ()  # each `macro_rules!` with the modules its expansion declares
+    calls: tuple[tuple[str, bool], ...] = ()  # (macro name, test only) of each invocation
 
 
 _TOKEN = re.compile(
@@ -376,6 +378,43 @@ def _has_method(body: Sequence[Tree]) -> bool:
     return False
 
 
+def _mod_of(trees: Sequence[Tree], index: int, before: _Attributes) -> Mod | None:
+    """The module declared by the ``mod`` at ``index``, if that is what is there."""
+    name = trees[index + 1] if index + 1 < len(trees) else None
+    body = trees[index + 2] if index + 2 < len(trees) else None
+    if not _is(trees[index], "mod") or not isinstance(name, Token) or name.kind != "ident" or not (_is(body, ";") or _brace(body)):
+        return None
+    items = _items(body.body) if isinstance(body, Group) else None
+    return Mod(name.text, items, before.doc, before.path, before.test_only)
+
+
+def _macro_mods(trees: Sequence[Tree], test_only: bool) -> list[Mod]:
+    """Every ``mod`` written anywhere in a macro's brackets, as in ``cfg_if!``; an attribute also covers the block after it."""
+    out: list[Mod] = []
+    before = _Attributes([], test_only)
+    index = 0
+    while index < len(trees):
+        tree = trees[index]
+        following = trees[index + 1] if index + 1 < len(trees) else None
+        step = 1
+        if isinstance(tree, Token) and tree.kind == "doc":
+            before.docs.append(tree.text)
+        elif _is(tree, "#") and isinstance(following, Group):
+            before.add(following.body)
+            step = 2
+        elif (mod := _mod_of(trees, index, before)) is not None:
+            out.append(mod)
+            before, step = _Attributes([], test_only), 3
+        elif isinstance(tree, Group):
+            out += _macro_mods(tree.body, before.test_only)
+            if tree.open == "{":
+                before = _Attributes([], test_only)
+        elif _is(tree, ";"):
+            before = _Attributes([], test_only)
+        index += step
+    return out
+
+
 class _Reader:
     def __init__(self) -> None:
         self.traits: list[Trait] = []
@@ -383,6 +422,8 @@ class _Reader:
         self.uses: list[Use] = []
         self.mods: list[Mod] = []
         self.types: list[str] = []
+        self.macros: list[tuple[str, tuple[Mod, ...]]] = []
+        self.calls: list[tuple[str, bool]] = []
         self.inner = _Attributes([])
 
     def item(self, trees: Sequence[Tree], index: int, before: _Attributes) -> int | None:
@@ -400,6 +441,20 @@ class _Reader:
         if not isinstance(following, Token) or following.kind != "ident":
             return None
         return self._named(word.text, trees, index, following.text, before)
+
+    def macro(self, trees: Sequence[Tree], index: int, before: _Attributes) -> int:
+        """Read the macro whose ``!`` is at ``index`` and return how many trees it takes."""
+        name = trees[index - 1] if index else None
+        following = trees[index + 1] if index + 1 < len(trees) else None
+        if isinstance(following, Token):  # `macro_rules! name { ... }`
+            body = trees[index + 2] if index + 2 < len(trees) else None
+            if _is(name, "macro_rules") and isinstance(body, Group):
+                self.macros.append((following.text, tuple(_macro_mods(body.body, False))))
+            return 3
+        if isinstance(following, Group) and isinstance(name, Token):
+            self.mods += _macro_mods(following.body, before.test_only)
+            self.calls.append((name.text, before.test_only))
+        return 2
 
     def _named(self, word: str, trees: Sequence[Tree], index: int, name: str, before: _Attributes) -> int | None:
         if word == "mod":
@@ -459,8 +514,8 @@ def _items(trees: Sequence[Tree]) -> Items:
         elif _is(tree, "#") and _is(following, "!") and index + 2 < len(trees) and isinstance(group := trees[index + 2], Group):
             reader.inner.add(group.body)
             index += 3
-        elif _is(tree, "!"):  # a macro invocation or `macro_rules! name`: what is inside is not read
-            index += 3 if isinstance(following, Token) else 2
+        elif _is(tree, "!"):
+            index += reader.macro(trees, index, before)
             before = _Attributes([])
         elif (end := reader.item(trees, index, before)) is not None:
             index, before = end, _Attributes([])
@@ -470,7 +525,7 @@ def _items(trees: Sequence[Tree]) -> Items:
             index += 1
     return Items(
         tuple(reader.traits), tuple(reader.impls), tuple(reader.uses), tuple(reader.mods), tuple(reader.types),
-        reader.inner.doc, reader.inner.test_only,
+        reader.inner.doc, reader.inner.test_only, tuple(reader.macros), tuple(reader.calls),
     )
 
 

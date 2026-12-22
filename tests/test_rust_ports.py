@@ -104,6 +104,39 @@ def test_modules_are_followed_from_the_roots() -> None:
     assert sorted(ports(files)) == [f"demo_app::{name}::Clock" for name in ("a", "a::inner", "b", "c", "d::e")]
 
 
+@pytest.mark.parametrize(
+    "lib",
+    [
+        "cfg_if::cfg_if! {\n if #[cfg(unix)] { mod a; } else { mod b; }\n}",
+        "cfg_io! {\n /// Docs.\n pub(crate) mod a;\n #[cfg(unix)]\n pub mod b;\n}",
+        "macro_rules! root { () => { pub mod a; pub mod b; } }\nroot!();",
+        "mod def;\nroot!();",
+        "cfg_x! { mod a; mod b; }",
+    ],
+)
+def test_modules_a_macro_declares_are_read(lib: str) -> None:
+    files = crate(lib, a=CLOCK, b=CLOCK, **{"def": "macro_rules! root { () => { mod a; mod b; }; }"})
+    assert sorted(ports(files)) == ["demo_app::a::Clock", "demo_app::b::Clock"]
+
+
+def test_a_macro_keeps_test_only_modules_out_and_templates_unread() -> None:
+    lib = (
+        "cfg_if! { if #[cfg(test)] { mod a; } }\n#[cfg(test)]\ncfg_x! { mod b; }\n"
+        "macro_rules! never { () => { mod c; } }\nmacro_rules! m { ($n:ident) => { mod $n; } }\n"
+        "macro_rules! t { () => { mod d; } }\n#[cfg(test)]\nt!();"
+    )
+    assert ports(crate(lib, a=CLOCK, b=CLOCK, c=CLOCK, d=CLOCK)) == {}
+
+
+def test_two_declarations_of_one_module_are_both_read() -> None:
+    lib = CLOCK + (
+        'cfg_if! { if #[cfg(unix)] { #[path = "unix.rs"] mod imp; } else { #[path = "other.rs"] mod imp; } }'
+    )
+    each = "pub struct {0};\nimpl crate::Clock for {0} {{}}"
+    found = ports(crate(lib, unix=each.format("Unix"), other=each.format("Other")))
+    assert found == {"demo_app::Clock": ["demo_app::imp::Other", "demo_app::imp::Unix"]}
+
+
 def test_a_workspace_stands_for_its_members_and_crates_see_each_other() -> None:
     files = {
         "Cargo.toml": '[workspace]\nmembers = ["crates/*"]\nexclude = ["crates/old"]\n',
