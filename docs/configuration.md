@@ -581,7 +581,8 @@ Every `trait` with a method, public or not, is a port; every `impl` of it is lis
 written for a type parameter (`impl<T: Display> Trait for T`). Names are Rust paths (`demo::time::Clock`), which is also
 how an `allow` entry names one. A library's path starts with its crate name; a binary that shares that name is
 `<name>_bin`. The description is the first paragraph of the trait's `///` comment, else the module's `//!` when the module
-declares only that port. A repository with no Python needs only an `arborescent.toml` with `rings` and this table.
+declares only that port. A repository with no Python needs an `arborescent.toml` with `rings`, this table and
+`disabled_tools = ["import-linter", "tach", "ty"]`, since those checkers need Python files.
 
 The source is read by arborescent itself, with no toolchain and no parser dependency. Crates are followed from their roots
 through `mod` declarations, and names through `use`, `crate`, `self`, `super` and the other crates read. `exclude` applies.
