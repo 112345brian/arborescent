@@ -242,6 +242,20 @@ adopted. `generate` itself only creates missing files and never changes an exist
 `--changed` limits Arborescent, Ruff, and the type checker to changed files. import-linter, `tach check`, and `tach check-external`
 are graph-wide, so Arborescent skips them and reports that reason in the engine results. See the repository CHANGELOG for measured numbers; `arborescent bench` reproduces them.
 
+## Working on Arborescent
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest
+```
+
+The tests run in parallel, one `pytest-xdist` worker per core. Some skip when their tool is not on `PATH`, so activate the
+environment you installed into. Pass `-n 0` to run in one process: to see `-s` output, and with `tach`'s `--tach` or
+`--tach-base`, which in a parallel run prints no report and exits 5 when it deselects every test.
+
+A test must be safe to run beside any other: write only under `tmp_path`, and assert no wall-clock bound that a busy
+machine could miss (measure `time.process_time()`, or wait on an event).
+
 ## Limits (honest)
 
 Effect checks detect direct imports, aliases and attribute chains. They intentionally do not catch calls routed through

@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Development only: the test suite runs in parallel (`pytest-xdist`, added to the `dev` extra; reinstall it in an existing
+  environment, or `pytest` rejects `-n`). The package still has no runtime dependencies.
+
 ## 0.10.0 — 2026-11-27
 
 - `check`, `selftest` and every other command that runs the checks raise the garbage collector's threshold to 50,000

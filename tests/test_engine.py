@@ -8,7 +8,7 @@ import json
 import shutil
 import subprocess
 import sys
-import time
+import threading
 import tomllib
 from pathlib import Path
 
@@ -186,17 +186,25 @@ def test_an_engine_failure_fails_the_check_and_shows_its_output(repo: Path) -> N
 
 
 def test_engines_run_in_parallel_not_one_after_another(repo: Path) -> None:
+    """Holds each engine until three are in flight at once, rather than timing them: a wall-clock bound fails on a loaded machine."""
     commit_generated(repo)
+    lock, together = threading.Lock(), threading.Event()
+    in_flight = 0
 
-    class Slow(FakeToolRunner):
+    class Held(FakeToolRunner):
         def run(self, argv, cwd, timeout=600.0):  # type: ignore[no-untyped-def]
-            time.sleep(0.3)
+            nonlocal in_flight
+            with lock:
+                in_flight += 1
+                if in_flight >= 3:
+                    together.set()
+            _ = together.wait(10)  # only a serial run waits this out
+            with lock:
+                in_flight -= 1
             return super().run(argv, cwd, timeout)
 
-    started = time.perf_counter()
-    report = run_check(mini_policy(), repo, services(Slow({"lint-imports", "tach", "tach-external", "ruff", "ty"}, {"ruff": ToolResult(0, "[]", "")})), Options())
-    elapsed = time.perf_counter() - started
-    assert report.ok and elapsed < 0.8, f"three 0.3s engines took {elapsed:.2f}s: they are not concurrent"
+    report = run_check(mini_policy(), repo, services(Held({"lint-imports", "tach", "tach-external", "ruff", "ty"}, {"ruff": ToolResult(0, "[]", "")})), Options())
+    assert report.ok and together.is_set(), "no three engines were ever running at once"
 
 
 def test_type_checker_is_swappable(repo: Path) -> None:

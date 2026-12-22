@@ -47,6 +47,7 @@ def test_arborescent_passes_its_own_policy_and_reports_generated_preset_drift_ad
     assert ratcheted.ok  # existing generated files may drift; that signal is informational
 
 
+# Both are measured in CPU time: the suite runs in parallel, and wall time there counts the other workers' turns on the cores.
 # Both speed budgets are per file, not absolute: they were set when this repository had 32 modules (1.0 s cold, 0.10 s warm), and
 # the work is linear in the number of files. A fixed total turned the repository growing into a failure (on a slow runner 66
 # modules took 1.12 s cold and 101 ms warm), while a per-file slowdown of the scanner or the cache still trips them.
@@ -63,9 +64,9 @@ def test_warm_own_checks_on_a_small_repo_stay_within_budget(tmp_path: Path) -> N
     _ = run_own(policy, root, svc, practices=False)  # cold
     runs = []
     for _ in range(5):
-        t0 = time.perf_counter()
+        t0 = time.process_time()
         _, scan = run_own(policy, root, svc, practices=False)
-        runs.append(time.perf_counter() - t0)
+        runs.append(time.process_time() - t0)
         assert scan.parsed == 0
     budget = max(0.15, WARM_BUDGET_SECONDS_PER_FILE * len(scan.known))
     assert min(runs) < budget, f"warm own checks took {min(runs) * 1000:.0f} ms for {len(scan.known)} files (budget {budget * 1000:.0f} ms)"
@@ -77,9 +78,9 @@ def test_cold_own_checks_on_a_small_repo_stay_within_budget(tmp_path: Path) -> N
     policy, root = load_policy(LocalFileSystem(), HERE / "pyproject.toml")
     best_cold = None
     for i in range(3):
-        t0 = time.perf_counter()
+        t0 = time.process_time()
         _, scan = run_own(policy, root, own_services(tmp_path / f"cache{i}"), practices=False)
-        cold = time.perf_counter() - t0
+        cold = time.process_time() - t0
         assert scan.parsed == len(scan.known)
         best_cold = cold if best_cold is None else min(best_cold, cold)
     budget = max(1.0, COLD_BUDGET_SECONDS_PER_FILE * scan.parsed)

@@ -41,7 +41,7 @@ libcst = ["libcst>=1.0"]
 # The opt-in `arborescent.pytest_io_block` plugin (`-p arborescent.pytest_io_block`); no other module needs it.
 pytest = ["pytest>=8"]
 all = ["import-linter>=2.0", "tach>=0.30", "pyright>=1.1.400", "ruff>=0.16.3", "ty>=0.0.50"]
-dev = ["pytest>=8", "jsonschema>=4", "import-linter>=2.0", "tach>=0.30", "pyright>=1.1.400", "ruff>=0.16.3", "basedpyright>=1.30", "ty>=0.0.50", "pyrefly>=0.40", "git-filter-repo>=2.38", "libcst>=1.0", "build"]
+dev = ["pytest>=8", "pytest-xdist>=3.5", "jsonschema>=4", "import-linter>=2.0", "tach>=0.30", "pyright>=1.1.400", "ruff>=0.16.3", "basedpyright>=1.30", "ty>=0.0.50", "pyrefly>=0.40", "git-filter-repo>=2.38", "libcst>=1.0", "build"]
 
 [project.urls]
 Homepage = "https://github.com/112345brian/arborescent"
@@ -325,7 +325,8 @@ port = "arborescent.ports.ToolRunner"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "tests", "."]
-addopts = "-q"
+# Parallel by default (pytest-xdist, in the dev extra). `-n 0` runs in this process: for `-s` output, or with `--tach`.
+addopts = "-q -n auto"
 markers = ["external_tools: needs an external tool (git filter-repo, import-linter, tach); skipped with a reason where it is not installed"]
 
 [tool.ruff.lint]
