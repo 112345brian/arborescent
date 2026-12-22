@@ -42,10 +42,14 @@ from .declaration_facts import (
 from .definition_facts import (
     ClassMembers,
     ClassShape,
+    MethodShape,
+    ModuleShape,
     TopLevelDef,
     class_shapes,
+    first_paragraph,
     main_guard_line,
     member_shapes,
+    module_shape,
     purity_helpers,
     result_defs,
     surface,
@@ -76,8 +80,8 @@ from .purity_facts import PurityFacts, PurityUnit, purity_facts
 from .seam_facts import SeamFacts, SeamFrame, SeamParam, SeamUse, seam_facts
 
 __all__ = [
-    "ClassMembers", "ClassShape", "Forwarder", "ImportCall", "ImportTimeFacts", "ModuleInfo", "PurityFacts", "PurityUnit", "SeamFacts",
-    "SeamFrame", "SeamParam", "SeamUse", "SharedState", "SharedWrite", "SourceFacts", "extract", "file_module", "link_shared_state",
+    "ClassMembers", "ClassShape", "Forwarder", "ImportCall", "ImportTimeFacts", "MethodShape", "ModuleInfo", "ModuleShape", "PurityFacts", "PurityUnit", "SeamFacts",
+    "SeamFrame", "SeamParam", "SeamUse", "SharedState", "SharedWrite", "SourceFacts", "extract", "file_module", "first_paragraph", "link_shared_state",
     "patched_targets", "unreached_bindings",
 ]
 
@@ -125,6 +129,8 @@ class SourceFacts:
     module_locks: tuple[str, ...] = ()  # module-level names bound to a lock, so another module's `with locks.L:` can be believed (#232)
     shared_state: SharedState = field(default_factory=SharedState)  # containers others can write, and writes to imported names (#194)
     path_calls: tuple[tuple[int, str], ...] = ()  # (line, "pathlib.Path.<method>") of a method on a value known to be a Path (#229)
+
+    module_shape: ModuleShape = field(default_factory=ModuleShape)  # top-level functions and names, for a module implementing a Protocol
 
     @property
     def os_uses(self) -> tuple[tuple[int, str], ...]:
@@ -282,6 +288,7 @@ def extract(source: str, filename: str = "<source>") -> SourceFacts:
         effects.locks,
         effects.shared,
         on_paths,
+        module_shape(tree, calls_aliases),
     )
 
 

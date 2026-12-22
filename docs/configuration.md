@@ -508,9 +508,14 @@ port = "app.ports.Clock"            # a Protocol or abstract class
 
 A class implements the port when it subclasses it, or, for a Protocol, when it defines every member the Protocol (and the
 Protocols it extends) names: methods, class attributes and `self.x` assignments, its own or inherited from scanned bases.
-Only names are compared, not signatures (that is the type checker's job), so a Protocol with one common method name such
-as `run` can match an unrelated class: name it in `exclude`. A memberless Protocol and an abstract class count
-subclasses only. A class does not count when it is itself a Protocol, lists `ABC`/`ABCMeta` or declares an
+A module implements a Protocol when its top-level functions are the Protocol's methods (its attributes may be any top-level
+name, an import included; an imported function is not an implementation).
+A method counts only when it takes every call the port's method allows: with only the required arguments, with all of them,
+and by name. Annotations, return types and `async` are not compared (that is the type checker's job), and a decorated
+function other than `staticmethod`, `classmethod`, `abstractmethod`, `final`, `override` or `overload` is not judged.
+A field annotated as plain data (`commit: str`) does not stand for a method. A Protocol with one common method name such
+as `run` can still match an unrelated class or module: name it in `exclude`. A memberless Protocol and an abstract class
+count subclasses only. A class does not count when it is itself a Protocol, lists `ABC`/`ABCMeta` or declares an
 `@abstractmethod`; when it is a test double (in a `tests`, `testing`, `conftest`, `fakes` or `test_*` module, or named
 `Fake*`, `Stub*` or `Mock*`); or when it lies in a `dev_tools` path or an excluded file. A member or base the scan cannot
 see (a third-party base class, `setattr`, `__getattr__`) is not followed. The table is per scope; implementors are counted
@@ -534,6 +539,36 @@ another module's helper or an injected object (only the direct user is noted), a
 cannot tell, and a same-module helper the adapter only passes as a callback (it is noted). Name those calls in a
 `call_allowlist`. A broad category such as `filesystem` notes every other adapter that touches files: list them in
 `shadow_allow`, or leave the port without `shadow`.
+
+#### Finding ports: `[tool.arborescent.ports]`
+
+`port_binding` checks the ports you name. `ports` finds them: every Protocol with a method and every class with an
+`@abstractmethod`. Each needs a production implementation or a written reason, and a generated list records them.
+
+```toml
+[tool.arborescent.ports]        # the table alone turns discovery on
+list = "docs/ports.md"          # the committed list; leave out to keep no list
+
+[[tool.arborescent.ports.allow]]
+port = "app.ports.Plugin"
+reason = "implemented by the host application"
+```
+
+`arborescent ports` writes the list (or prints it, without `list`). `check` reports `port-list-stale` when the committed
+file differs from what the code says; it holds no line numbers, so it changes only when a port, its description, an
+implementation or a reason does. Each entry gives the port's dotted name, the first paragraph of its class docstring (the
+module's when the class has none and the module declares only that port), and each implementation as `subclass`, `class`
+or `module`.
+
+A discovered port with no implementation is a `port-binding` finding, baselined like any other. So is an `allow` entry that
+excuses nothing: the port is gone, is implemented, or has its own `port_binding` entry. Several implementations are listed
+and are not a finding; give the port a `port_binding` entry to limit them, or to `exclude` a false match.
+
+Not discovered: data-only Protocols (no methods), Protocols whose only method is `__call__` (a plain function implements
+them), `_private` and nested classes, and classes in test modules, `dev_tools` paths or excluded files. As with
+`port_binding`, `check --changed` skips all of it, and an implementation the scan cannot see (built by `setattr`, a
+`SimpleNamespace` or a factory returning a third-party object) needs an `allow` entry. The table is a whole-run setting:
+with `scopes`, set it at the root. Python only.
 
 `name_collisions` is an opt-in observation (a `NOTE` line; it never fails `check` and never enters the baseline) for one
 word used for two concepts: a field or local called `ratchet` that is not a `Ratchet`, or, once `scope` is a declared word,
@@ -1241,7 +1276,8 @@ The ids below are `arborescent.domain.Rule`. They appear in baseline entries (`r
 | `missing-companion-call` | a function calls a `companion` action and has a finishing path on which neither it nor a function it calls records it (`must_also_call`), with no `# companion-exempt:` reason; also a scope glob that matches no module |
 | `construction-forbidden-argument` | a call or `replace` supplies a field that a `construction` entry forbids or a `metadata={"arbor": "derived"}` marker marks; also an entry whose class or field does not exist |
 | `construction-missing-argument` | a call constructs a `construction` class without passing a `require_kwargs` name by keyword; also an entry whose class or field does not exist |
-| `port-binding` | a `port_binding` port has no production implementor, or more than its `max` (default 1); also a port that does not exist or is not a Protocol or abstract class. Whole-repository runs only |
+| `port-binding` | a discovered port (`ports`) has no production implementor and no `allow` reason, or an `allow` entry excuses nothing; or a `port_binding` port has no production implementor, or more than its `max` (default 1); also a port that does not exist or is not a Protocol or abstract class. Whole-repository runs only |
+| `port-list-stale` | `ports.list` is missing or differs from what `arborescent ports` would write. Whole-repository runs only |
 | `port-shadow` | information only (never fails, never baselined): a `port_binding` lists `shadow` categories and code outside the one implementation uses one directly. Whole-repository runs only |
 | `name-collision` | information only (never fails, never baselined): `name_collisions` is set and a field or local (for declared `words`, also a parameter or function name) reuses the name of a type defined in another module. Whole-repository runs only |
 | `non-abstract-port` | a ring with the `require-abstract` trait has a public top-level class or function that is not a recognized abstract shape (the Dependency Inversion Principle: a "ports" ring must hold abstractions, not concrete implementations) |
@@ -2269,6 +2305,11 @@ itself (`admission_probes`).
 Mutation-test Arborescent's native rules by adding forbidden constructs to a temporary copy and checking that each
 mutation produces a finding. A surviving mutation fails the command; rules that cannot be exercised for the current
 policy are reported as skipped.
+
+### `arborescent ports`
+
+Writes the list of ports and what implements them to `ports.list`, or prints it when none is set. See
+[Finding ports](#finding-ports-toolarborescentports).
 
 ### `arborescent cycles`
 

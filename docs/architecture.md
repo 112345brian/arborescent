@@ -86,6 +86,9 @@ is a second port (`ImportRewriter`); see `docs/migration-driver.md` for why LibC
 | `arborescent.stdlib` | `single` | domain |
 | `arborescent.presets` | `single` | domain |
 | `arborescent.rules` | `single` | domain |
+| `arborescent.port_reader` | `single` | domain |
+| `arborescent.port_record` | `single` | domain |
+| `arborescent.port_rules` | `single` | domain |
 | `arborescent.rule_context` | `single` | domain |
 | `arborescent.purity_rules` | `single` | domain |
 | `arborescent.effect_import_rules` | `single` | domain |
@@ -194,6 +197,7 @@ is a second port (`ImportRewriter`); see `docs/migration-driver.md` for why LibC
 | `arborescent.cli_coupling` | `single` | composition |
 | `arborescent.coupling_measure` | `single` | application |
 | `arborescent.cli_cycles` | `single` | application |
+| `arborescent.cli_ports` | `single` | application |
 | `arborescent.cycles_report` | `single` | application |
 | `arborescent.cli_purity` | `single` | application |
 | `arborescent.cli_admit` | `single` | composition |

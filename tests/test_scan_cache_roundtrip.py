@@ -57,7 +57,13 @@ HERE = Path(__file__)
 
 
 class Port(Protocol):
-    def get(self) -> Any: ...
+    """Gets things."""
+
+    name: str
+
+    def get(self, key, /) -> Any: ...
+
+    def put(self, *items, **options) -> None: ...
 
 
 class Base(abc.ABC):

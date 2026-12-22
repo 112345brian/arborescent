@@ -15,7 +15,7 @@ from .presets import DEFAULT_PRESET, IO_MODULES, PRESETS, Preset
 
 __all__ = [
     "ALL", "ArchitectureFields", "CallAllowance", "CompanionCall", "ConstructionSite", "DocsPolicy", "DuplicatePolicy", "NameCollisionPolicy",
-    "OwnedLiteral", "PolicyError", "PortBinding", "PrivateAccess", "ResultDiscard", "RingRule", "SeamBypass",
+    "OwnedLiteral", "PolicyError", "PortBinding", "PortDiscovery", "PrivateAccess", "ResultDiscard", "RingRule", "SeamBypass",
     "in_unit", "normalized_source_path", "path_under", "unit_permits",
 ]
 
@@ -171,6 +171,14 @@ class NameCollisionPolicy:
 
 _DOUBLE_MODULES = frozenset({"tests", "testing", "conftest", "fakes"})
 _DOUBLE_CLASS = re.compile(r"_*(Fake|Stub|Mock)(?![a-z])")
+
+
+@dataclass(frozen=True)
+class PortDiscovery:
+    """Opt-in ``[ports]``: find every port, require an implementation or a reason, and keep a generated list of them."""
+
+    list_path: str | None = None  # where the list is committed, relative to the root; no staleness check without it
+    allow: tuple[tuple[str, str], ...] = ()  # (port, reason) of ports with no implementation
 
 
 @dataclass(frozen=True)

@@ -16,7 +16,14 @@ from .call_facts import (
     FunctionCalls,
     FunctionSpan,
 )
-from .definition_facts import ClassMembers, ClassShape, Parameter, TopLevelDef
+from .definition_facts import (
+    ClassMembers,
+    ClassShape,
+    MethodShape,
+    ModuleShape,
+    Parameter,
+    TopLevelDef,
+)
 from .effect_facts import EffectUse, StateWrite
 from .facts import (
     Forwarder,
@@ -36,7 +43,7 @@ from .import_syntax import RawImport
 
 __all__ = ["CACHE_VERSION", "cached_facts", "facts_from_json", "facts_to_json"]
 
-CACHE_VERSION = 31
+CACHE_VERSION = 32
 
 
 def _purity_to_json(p: PurityFacts) -> list[Any]:
@@ -167,10 +174,21 @@ def facts_to_json(f: SourceFacts) -> list[Any]:
         _calls_to_json(f.call_shapes), _classes_to_json(f.class_shapes),
         [[line, target] for line, target in f.private_attrs],
         [[line, target] for line, target in f.patches], [list(item) for item in f.from_calls],
-        [[c.name, c.line, list(c.bases), list(c.members), c.protocol, c.abstract] for c in f.classes],
+        [
+            [c.name, c.line, list(c.bases), list(c.members), c.protocol, c.abstract, c.abstract_method, _methods_to_json(c.methods), c.doc, list(c.data)]
+            for c in f.classes
+        ],
         [[w.line, w.name, w.function, list(w.held), list(w.decorators)] for w in f.state_writes], list(f.module_locks),
         [list(f.shared_state.containers), [[w.line, w.function, w.target] for w in f.shared_state.writes]],
         [list(item) for item in f.path_calls],
+        [_methods_to_json(f.module_shape.functions), list(f.module_shape.names)],
+    ]
+
+
+def _methods_to_json(methods: tuple[MethodShape, ...]) -> list[Any]:
+    return [
+        [m.name, list(m.positional), m.required, m.positional_only, [list(k) for k in m.keyword_only], m.var_positional, m.var_keyword, m.open]
+        for m in methods
     ]
 
 
@@ -207,8 +225,15 @@ def facts_from_json(raw: list[Any]) -> SourceFacts:
         _calls_from_json(raw[31]), _classes_from_json(raw[32]),
         tuple((item[0], item[1]) for item in raw[33]),
         tuple((item[0], item[1]) for item in raw[34]), tuple((item[0], item[1], item[2]) for item in raw[35]),
-        tuple(ClassMembers(c[0], c[1], tuple(c[2]), tuple(c[3]), c[4], c[5]) for c in raw[36]),
+        tuple(ClassMembers(c[0], c[1], tuple(c[2]), tuple(c[3]), c[4], c[5], c[6], _methods_from_json(c[7]), c[8], tuple(c[9])) for c in raw[36]),
         tuple(StateWrite(w[0], w[1], w[2], tuple(w[3]), tuple(w[4])) for w in raw[37]), tuple(raw[38]),
         SharedState(tuple(raw[39][0]), tuple(SharedWrite(w[0], w[1], w[2]) for w in raw[39][1])),
         tuple((item[0], item[1]) for item in raw[40]),
+        ModuleShape(_methods_from_json(raw[41][0]), tuple(raw[41][1])),
+    )
+
+
+def _methods_from_json(raw: list[Any]) -> tuple[MethodShape, ...]:
+    return tuple(
+        MethodShape(m[0], tuple(m[1]), m[2], m[3], tuple((k[0], k[1]) for k in m[4]), m[5], m[6], m[7]) for m in raw
     )

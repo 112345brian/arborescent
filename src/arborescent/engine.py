@@ -46,6 +46,7 @@ from .lazy_imports import (
     lazy_imports_of,
 )
 from .path_exclusion import nested_bare_pattern, vendor_parent
+from .port_rules import port_discovery_findings
 from .ports import (
     Clock,
     ContractRenderer,
@@ -261,6 +262,9 @@ def _whole_repository_findings(indexes: RuleContext, root: Path, services: Servi
     policy = indexes.policy
     found = _duplicate_findings(policy, root, services, scan) if policy.duplicate_logic.enabled else []
     found += port_binding_findings(indexes, scan.modules, scan.known)
+    if policy.ports is not None:
+        committed = None if policy.ports.list_path is None else _source_text(services.fs, root / policy.ports.list_path)
+        found += port_discovery_findings(indexes, scan.modules, committed)
     found += unlisted_category_findings(indexes, scan.modules)
     if policy.name_collisions is not None:  # re-reads every source: only when asked for
         found += name_collision_findings(indexes, scan.modules, _module_sources(root, services, scan))

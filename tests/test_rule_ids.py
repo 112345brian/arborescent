@@ -85,6 +85,7 @@ def test_rule_id_strings_never_change() -> None:
             "construction-missing-argument",
             "port-binding",
             "port-shadow",
+            "port-list-stale",
             "name-collision",
             "missing-module-docstring",
             "docstring-ring-mismatch",
@@ -168,9 +169,10 @@ def test_every_rule_has_a_selftest_mutation_or_a_documented_reason() -> None:
     # `private_access` and `unreachable-patch` are opt-in and this repository enables neither: their probes are covered by
     # tests/test_private_access.py and tests/test_unreachable_patch.py. The same holds for `unresolved-patch-target` and
     # `shadowed-callee` (tests/test_unresolved_patch_target.py and tests/test_shadowed_callee.py).
+    # `port-list-stale` needs `[ports]`, which this repository does not set: tests/test_port_discovery.py runs its probe.
     old_tokenizer = {Rule.UNTOKENIZABLE_SOURCE} if sys.version_info < (3, 12) else set()  # 3.11 tokenizes a doubled CR: no probe (reported as skipped)
     # `unguarded-module-state` (#232) is opt-in and this repository leaves it off: tests/test_unguarded_module_state.py runs its probe.
-    assert set(NO_MUTATION) | mutated | old_tokenizer | {Rule.UNGUARDED_MODULE_STATE, Rule.UNDECLARED_ENTRY_DEPENDENCY, Rule.UNANNOTATED_MODULE, Rule.DUPLICATE_LOGIC, Rule.PRIVATE_ACCESS, Rule.UNREACHABLE_PATCH, Rule.UNRESOLVED_PATCH_TARGET, Rule.SHADOWED_CALLEE, Rule.EFFECT_AT_IMPORT, Rule.EFFECT_SEAM_BYPASSED, Rule.HAND_ROLLED_IDIOM, Rule.MISSING_COMPANION_CALL, *DOCS_RULES, *PACKAGE_RULES, *CONSTRUCTION_ARGUMENT_RULES} >= set(Rule)
+    assert set(NO_MUTATION) | mutated | old_tokenizer | {Rule.UNGUARDED_MODULE_STATE, Rule.PORT_LIST_STALE, Rule.UNDECLARED_ENTRY_DEPENDENCY, Rule.UNANNOTATED_MODULE, Rule.DUPLICATE_LOGIC, Rule.PRIVATE_ACCESS, Rule.UNREACHABLE_PATCH, Rule.UNRESOLVED_PATCH_TARGET, Rule.SHADOWED_CALLEE, Rule.EFFECT_AT_IMPORT, Rule.EFFECT_SEAM_BYPASSED, Rule.HAND_ROLLED_IDIOM, Rule.MISSING_COMPANION_CALL, *DOCS_RULES, *PACKAGE_RULES, *CONSTRUCTION_ARGUMENT_RULES} >= set(Rule)
     assert not set(NO_MUTATION) & mutated, "a rule with a mutation needs no excuse"
     assert all(reason.strip() for reason in NO_MUTATION.values())
 

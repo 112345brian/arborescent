@@ -21,9 +21,27 @@ from .call_facts import absolute_callee, annotation_types, dotted_name
 from .purity_facts import Helpers
 
 __all__ = [
-    "ClassIndex", "ClassMembers", "ClassShape", "IndexedModule", "NameDecl", "Parameter", "Signature", "TopLevelDef", "class_shapes",
-    "main_guard_line", "member_shapes", "module_attributes", "name_declarations", "purity_helpers", "result_defs",
-    "shadowed_callees", "surface", "top_level_defs", "weak_port_returns",
+    "ClassIndex",
+    "ClassMembers",
+    "ClassShape",
+    "IndexedModule",
+    "MethodShape",
+    "ModuleShape",
+    "NameDecl",
+    "Parameter",
+    "Signature",
+    "TopLevelDef",
+    "class_shapes",
+    "main_guard_line",
+    "member_shapes",
+    "module_attributes",
+    "name_declarations",
+    "purity_helpers",
+    "result_defs",
+    "shadowed_callees",
+    "surface",
+    "top_level_defs",
+    "weak_port_returns",
 ]
 
 _DATACLASS_NAMES = frozenset({"dataclasses.dataclass", "pydantic.dataclasses.dataclass"})
@@ -101,6 +119,113 @@ _NOT_MEMBERS = frozenset({
 })
 
 
+_DATA_TYPES = frozenset({"str", "int", "float", "bool", "bytes", "list", "dict", "tuple", "set", "frozenset", "None"})
+
+
+def _is_data(annotation: ast.expr) -> bool:
+    """Whether a value of this annotation certainly cannot be called: a builtin, parameterised or not, or a union of them.
+
+    An explicit stack: a union of thousands of members must not exhaust the recursion limit."""
+    pending = [annotation]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            pending += [node.left, node.right]
+        elif isinstance(node, ast.Subscript) and _last_name(node.value) in ("Optional", "Union"):
+            pending += node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+        else:
+            node = node.value if isinstance(node, ast.Subscript) else node
+            if not ((isinstance(node, ast.Name) and node.id in _DATA_TYPES) or (isinstance(node, ast.Constant) and node.value is None)):
+                return False
+    return True
+
+
+def _data_fields(body: Iterable[ast.stmt]) -> Iterator[str]:
+    for stmt in body:
+        if isinstance(stmt, ast.AnnAssign):
+            if isinstance(stmt.target, ast.Name) and _is_data(stmt.annotation):
+                yield stmt.target.id
+        elif not isinstance(stmt, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+            yield from _data_fields(_blocks(stmt))
+
+
+@dataclass(frozen=True)
+class MethodShape:
+    """The parameters of one ``def``, without ``self``/``cls``. ``open`` marks a signature the decorators may change."""
+
+    name: str
+    positional: tuple[str, ...] = ()
+    required: int = 0  # how many of ``positional`` have no default
+    positional_only: int = 0
+    keyword_only: tuple[tuple[str, bool], ...] = ()  # (name, whether it has no default)
+    var_positional: bool = False
+    var_keyword: bool = False
+    open: bool = False
+
+
+@dataclass(frozen=True)
+class ModuleShape:
+    """What a module offers at top level, for a module that implements a Protocol."""
+
+    functions: tuple[MethodShape, ...] = ()
+    names: tuple[str, ...] = ()  # everything bound at top level: defs, classes, assignments and imports
+
+
+_SIGNATURE_KEEPING = frozenset({
+    "abstractmethod", "abc.abstractmethod", "classmethod", "staticmethod", "final", "override",
+    "typing.final", "typing.override", "typing_extensions.final", "typing_extensions.override", "typing.overload", "overload",
+})
+_PROPERTY_NAMES = frozenset({"property", "cached_property", "functools.cached_property", "abc.abstractproperty"})
+
+
+def _method_shape(node: ast.FunctionDef | ast.AsyncFunctionDef, aliases: dict[str, str], in_class: bool) -> MethodShape | None:
+    """``None`` for a property, which is an attribute to its callers."""
+    names = [dotted_name(d.func if isinstance(d, ast.Call) else d, aliases) or "?" for d in node.decorator_list]
+    if any(name in _PROPERTY_NAMES or name.rpartition(".")[2] in ("setter", "deleter", "getter") for name in names):
+        return None
+    args = node.args
+    positional = [*args.posonlyargs, *args.args]
+    posonly, required = len(args.posonlyargs), len(positional) - len(args.defaults)
+    if in_class and "staticmethod" not in names and positional:
+        positional, posonly, required = positional[1:], max(posonly - 1, 0), max(required - 1, 0)
+    return MethodShape(
+        node.name, tuple(a.arg for a in positional), required, posonly,
+        tuple((a.arg, default is None) for a, default in zip(args.kwonlyargs, args.kw_defaults, strict=True)),
+        args.vararg is not None, args.kwarg is not None, any(name not in _SIGNATURE_KEEPING for name in names),
+    )
+
+
+def _methods(body: Iterable[ast.stmt], aliases: dict[str, str], in_class: bool) -> Iterator[MethodShape]:
+    for stmt in body:
+        if isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef):
+            if (shape := _method_shape(stmt, aliases, in_class)) is not None:
+                yield shape
+        elif not isinstance(stmt, ast.ClassDef):
+            yield from _methods(_blocks(stmt), aliases, in_class)
+
+
+def _offered_names(body: Iterable[ast.stmt]) -> Iterator[str]:
+    for stmt in body:
+        if isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            yield stmt.name
+        elif isinstance(stmt, ast.Assign | ast.AnnAssign):
+            targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+            yield from (t.id for t in targets if isinstance(t, ast.Name))
+        elif isinstance(stmt, ast.Import | ast.ImportFrom):
+            yield from (alias.asname or alias.name.partition(".")[0] for alias in stmt.names if alias.name != "*")
+        else:
+            yield from _offered_names(_blocks(stmt))
+
+
+def module_shape(tree: ast.Module, aliases: dict[str, str]) -> ModuleShape:
+    return ModuleShape(tuple(_methods(tree.body, aliases, False)), tuple(sorted(set(_offered_names(tree.body)))))
+
+
+def first_paragraph(docstring: str | None) -> str:
+    """A docstring's (cleaned) first paragraph as one line, "" when there is none."""
+    return " ".join((docstring or "").strip().split("\n\n")[0].split())
+
+
 @dataclass(frozen=True)
 class ClassMembers:
     """What a class statement says about itself, for counting a port's implementors (#219)."""
@@ -111,6 +236,10 @@ class ClassMembers:
     members: tuple[str, ...]  # methods, class attributes and `self.x` assignments it defines itself, sorted
     protocol: bool  # lists `typing.Protocol` directly
     abstract: bool  # a Protocol, lists `ABC`/`ABCMeta` directly, or declares an `@abstractmethod`
+    abstract_method: bool = False  # declares an `@abstractmethod` itself
+    methods: tuple[MethodShape, ...] = ()  # every `def` it holds, properties excepted, for comparing signatures
+    doc: str = ""  # the first paragraph of the docstring, on one line
+    data: tuple[str, ...] = ()  # fields annotated as plain data (`name: str`), which therefore cannot stand for a method
 
 
 def _blocks(stmt: ast.stmt) -> Iterator[ast.stmt]:
@@ -165,6 +294,8 @@ def _class_members(node: ast.ClassDef, name: str, aliases: dict[str, str]) -> Cl
     return ClassMembers(
         name, node.lineno, bases, tuple(sorted(set(_members(node.body)) - _NOT_MEMBERS)), protocol,
         protocol or _is_abstract_class(node, aliases) or _declares_abstract_method(node, aliases),
+        _declares_abstract_method(node, aliases), tuple(_methods(node.body, aliases, True)), first_paragraph(ast.get_docstring(node)),
+        tuple(sorted(set(_data_fields(node.body)))),
     )
 
 

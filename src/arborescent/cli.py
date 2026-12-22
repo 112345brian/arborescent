@@ -165,6 +165,11 @@ def _dispatch(
         from .cli_cycles import run_cycles
 
         return run_cycles(policy, root, svc)
+    if args.command == "ports":
+        # deferred: load the port lister for the ports command
+        from .cli_ports import run_ports
+
+        return run_ports(policy, root, svc)
     handlers: dict[str, Callable[[], int]] = {
         "generate": lambda: _generate(policy, root, svc),
         "install-tools": lambda: _install_tools(args, policy, root, svc),

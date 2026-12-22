@@ -4,6 +4,14 @@
 
 ## Unreleased
 
+- `[tool.arborescent.ports]` (opt-in) finds ports instead of needing each declared: a discovered port with no production
+  implementation fails unless `ports.allow` gives a reason. `arborescent ports` writes a list of every port, its
+  docstring and its implementations, and the new rule `port-list-stale` fails when the committed list is out of date.
+- **`port_binding` counts differently.** A module whose top-level functions are a Protocol's methods now implements it, and
+  a structural match must take the calls the port allows (parameter names and counts), not only share member names. A
+  field annotated as plain data no longer stands for a method. An existing entry can change result; `exclude` removes a
+  match you do not want.
+
 ## 0.10.0 — 2026-11-27
 
 - `check`, `selftest` and every other command that runs the checks raise the garbage collector's threshold to 50,000

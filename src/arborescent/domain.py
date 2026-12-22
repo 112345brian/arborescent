@@ -38,6 +38,7 @@ from .policy_types import (
     OwnedLiteral,
     PolicyError,
     PortBinding,
+    PortDiscovery,
     PrivateAccess,
     ResultDiscard,
     RingRule,
@@ -79,6 +80,7 @@ __all__ = [
     "Policy",
     "PolicyError",
     "PortBinding",
+    "PortDiscovery",
     "PrivateAccess",
     "RatchetSpec",
     "ResultDiscard",
@@ -179,6 +181,7 @@ class Policy(ArchitecturePolicy):
     package_constraints: PackageConstraints = field(default_factory=PackageConstraints)  # #164: `[package.constraints]`, parsed only, not enforced
     ratchets: tuple[RatchetSpec, ...] = ()  # #147: `[ratchet.<name>]` counters compared with their baseline by `check`
     name_collisions: NameCollisionPolicy | None = None  # #221: off unless `[name_collisions]` is set; observations only
+    ports: PortDiscovery | None = None  # off unless `[ports]` is set
     effects: EffectsPolicy = field(default_factory=EffectsPolicy)  # 0.8.0: sanctioned seam modules and the guard that goes with them
     taint_seeds: tuple[str, ...] = DEFAULT_TAINT_SEEDS  # #98: effect categories (plus "network") a function-level call can be seeded with
 

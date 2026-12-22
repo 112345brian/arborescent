@@ -61,6 +61,7 @@ class Rule(StrEnum):
     CONSTRUCTION_MISSING_ARGUMENT = "construction-missing-argument"
     PORT_BINDING = "port-binding"
     PORT_SHADOW = "port-shadow"
+    PORT_LIST_STALE = "port-list-stale"
     NAME_COLLISION = "name-collision"
     MISSING_MODULE_DOCSTRING = "missing-module-docstring"
     DOCSTRING_RING_MISMATCH = "docstring-ring-mismatch"

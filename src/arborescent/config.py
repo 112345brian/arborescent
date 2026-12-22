@@ -30,6 +30,7 @@ from .domain import (
     Policy,
     PolicyError,
     PortBinding,
+    PortDiscovery,
     PrivateAccess,
     ResultDiscard,
     RingRule,
@@ -335,6 +336,7 @@ def policy_from_mapping(raw: Mapping[str, Any]) -> Policy:
         module_state=_module_state(raw, {rule.name for rule in core.rings}),
         effects=_effects(raw),
         name_collisions=_name_collisions(raw),
+        ports=_ports(raw),
         package_constraints=_package_constraints(raw),
         ratchets=ratchet_specs(raw.get("ratchet", {})),
     )
@@ -643,7 +645,7 @@ _SCOPED_ROOT_GLOBALS = frozenset({
     "child_policy_mode",
     "ruff", "practices", "exclude", "package_catalog", "package_parts", "package_pyproject",
     "modularity", "dev_tools", "dev_tools_forbid", "dev_tools_may_import", "taint_seeds", "coupling", "mixed_purity", "duplicate_logic",
-    "package", "effects", "ratchet", "name_collisions",
+    "package", "effects", "ratchet", "name_collisions", "ports",
 })
 _LEGACY_ARCHITECTURE_KEYS = frozenset({
     "sources", "source_roots", "rings", "classify", "ring", "preset", "git_hook", "io_modules", "groups",
@@ -1227,6 +1229,41 @@ def _port_shadow(entry: Mapping[str, Any], port: str, limit: int) -> tuple[tuple
     if allow and not shadow:
         raise PolicyError(f"`port_binding` {port!r}: `shadow_allow` does nothing without `shadow`")
     return shadow, allow
+
+
+def _ports(raw: Mapping[str, Any]) -> PortDiscovery | None:
+    if "ports" not in raw:
+        return None
+    table = raw["ports"]
+    if not isinstance(table, Mapping):
+        raise PolicyError("`ports` must be a table: [tool.arborescent.ports]")
+    table = cast("Mapping[str, Any]", table)
+    if unknown := set(table) - {"list", "allow"}:
+        raise PolicyError(f"unknown key in `ports`: {sorted(unknown)}")
+    path = table.get("list")
+    if path is not None and (
+        not isinstance(path, str) or not path.strip() or "\0" in path or path.startswith(("/", "\\")) or ":" in path
+        or ".." in path.replace("\\", "/").split("/") or path.endswith(("/", "\\"))
+    ):
+        raise PolicyError("`ports.list` must be a file path inside the repository, e.g. \"docs/ports.md\"")
+    return PortDiscovery(path, _port_allowances(table))
+
+
+def _port_allowances(table: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+    entries = table.get("allow", [])
+    if not isinstance(entries, list) or not all(isinstance(entry, Mapping) for entry in cast("list[object]", entries)):
+        raise PolicyError("`ports.allow` must be an array of tables: [[tool.arborescent.ports.allow]]")
+    out: list[tuple[str, str]] = []
+    for entry in cast("list[Mapping[str, Any]]", entries):
+        port, reason = entry.get("port"), entry.get("reason")
+        if set(entry) - {"port", "reason"} or not isinstance(port, str) or not _DOTTED_NAME.fullmatch(port):
+            raise PolicyError("`ports.allow` takes a `port` (the dotted name of a Protocol or abstract class) and a `reason`")
+        if not isinstance(reason, str) or not reason.strip():
+            raise PolicyError(f"`ports.allow` {port!r} needs a written `reason`; an exemption without one is not allowed")
+        out.append((port, " ".join(reason.split())))
+    if len({port for port, _ in out}) != len(out):
+        raise PolicyError("`ports.allow` must not list a port twice")
+    return tuple(out)
 
 
 def _result_discard(raw: Mapping[str, Any]) -> ResultDiscard | None:

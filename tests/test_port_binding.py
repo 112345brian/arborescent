@@ -98,7 +98,6 @@ def test_members_are_inherited_from_a_first_party_base(repo: Path) -> None:
         "class FakeClock:\n    def now(self) -> float:\n        return 0.0\n",
         "class _StubClock:\n    def now(self) -> float:\n        return 0.0\n",
         "class MockClock:\n    def now(self) -> float:\n        return 0.0\n",
-        "def now() -> float:\n    return 0.0\n",  # a module function is not a class
         "class A:\n    def later(self) -> float:\n        return 0.0\n",
     ],
 )

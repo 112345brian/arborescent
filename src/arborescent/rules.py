@@ -62,7 +62,6 @@ from .effect_import_rules import (
     unsanctioned_effect_imports,
 )
 from .facts import (
-    ClassMembers,
     Forwarder,
     ModuleInfo,
     SeamFrame,
@@ -76,6 +75,8 @@ from .import_cycles import cyclic_components
 from .import_facts import RawImport, resolve_runtime_targets, resolve_targets
 from .package_constraint_rules import placement_violations, use_violations
 from .package_constraints import PackageConstraints
+from .port_reader import Classes, ClassKey, implementations
+from .port_record import Implementation
 from .purity_rules import mixed_purity_findings, with_move_closures
 from .rule_context import RuleContext
 
@@ -806,81 +807,7 @@ def _stale_importable_by(policy: ArchitecturePolicy, modules: Collection[str]) -
     return out
 
 
-_ClassKey = tuple[str, str]  # (module, qualified class name)
-
-
-class _Classes:
-    """Every scanned class and its first-party ancestry. A base that is not a scanned class (third-party, builtin) ends a line."""
-
-    def __init__(self, modules: Mapping[str, ModuleInfo]) -> None:
-        self.modules = modules
-        self.shapes: dict[_ClassKey, list[ClassMembers]] = {}
-        for module, info in modules.items():
-            for shape in info.facts.classes:
-                self.shapes.setdefault((module, shape.name), []).append(shape)  # two under `if`/`else` are one class
-        self._lineages: dict[_ClassKey, tuple[_ClassKey, ...]] = {}
-
-    def find(self, dotted: str, seen: frozenset[str] = frozenset()) -> _ClassKey | None:
-        """The class a dotted name means, following re-exports."""
-        parts = dotted.split(".")
-        for end in range(len(parts) - 1, 0, -1):
-            module, rest = ".".join(parts[:end]), parts[end:]
-            info = self.modules.get(module)
-            if info is None:
-                continue
-            if (module, ".".join(rest)) in self.shapes:
-                return module, ".".join(rest)
-            for name, level, source, imported in info.facts.reexports:
-                if name != rest[0] or dotted in seen:
-                    continue
-                raw = "." * level + source + (("." if source else "") + imported if imported else "")
-                target = absolute_callee(module, info.is_package, raw)
-                if target is not None:
-                    return self.find(".".join([target, *rest[1:]]), seen | {dotted})
-        return None
-
-    def bases(self, key: _ClassKey) -> list[_ClassKey]:
-        module = key[0]
-        info = self.modules[module]
-        names = (absolute_callee(module, info.is_package, base) for shape in self.shapes[key] for base in shape.bases)
-        return [found for name in names if name is not None and (found := self.find(name)) is not None]
-
-    def lineage(self, key: _ClassKey) -> tuple[_ClassKey, ...]:
-        """The class and every scanned ancestor, each once (an inheritance cycle ends where it started)."""
-        if key not in self._lineages:
-            line, pending = [key], [key]
-            while pending:
-                new = [base for base in self.bases(pending.pop()) if base not in line]
-                line += new
-                pending += new
-            self._lineages[key] = tuple(line)
-        return self._lineages[key]
-
-    def members(self, keys: Collection[_ClassKey]) -> set[str]:
-        return {member for key in keys for shape in self.shapes[key] for member in shape.members}
-
-    def is_protocol(self, key: _ClassKey) -> bool:
-        return any(shape.protocol for shape in self.shapes[key])
-
-    def is_abstract(self, key: _ClassKey) -> bool:
-        return any(shape.abstract for shape in self.shapes[key])
-
-
-def _implementors(binding: PortBinding, port: _ClassKey, classes: _Classes, tool_modules: Collection[str]) -> list[str]:
-    """Concrete production classes that subclass the port or, for a Protocol, provide every member it names."""
-    wanted = classes.members([key for key in classes.lineage(port) if classes.is_protocol(key)])
-    found: list[str] = []
-    for key in classes.shapes:
-        module, name = key
-        if key == port or classes.is_abstract(key) or module in tool_modules or not binding.counts(module, name):
-            continue
-        lineage = classes.lineage(key)
-        if port in lineage or (wanted and wanted <= classes.members(lineage)):
-            found.append(f"{module}.{name}")
-    return sorted(found)
-
-
-def _binding_problem(binding: PortBinding, classes: _Classes, known: Collection[str], tool_modules: Collection[str]) -> str | None:
+def _binding_problem(binding: PortBinding, classes: Classes, known: Collection[str], tool_modules: Collection[str]) -> str | None:
     if binding.port_module not in known:
         return f"`port_binding`: module {binding.port_module!r} does not exist"
     port = classes.find(binding.port)
@@ -888,7 +815,7 @@ def _binding_problem(binding: PortBinding, classes: _Classes, known: Collection[
         return f"`port_binding`: no class {binding.port!r} was found"
     if not classes.is_abstract(port):
         return f"`port_binding`: {binding.port!r} is not a Protocol or an abstract class"
-    found = _implementors(binding, port, classes, tool_modules)
+    found = [each.name for each in implementations(binding, port, classes, tool_modules)]
     if not found:
         problem = "declared port has no production implementor"
     elif len(found) > binding.max_implementors:
@@ -905,7 +832,7 @@ def port_binding_findings(context: RuleContext, modules: Mapping[str, ModuleInfo
     bindings = {item.port: item for local_policy in policies for item in local_policy.port_bindings}
     if not bindings:
         return []
-    classes = _Classes(modules)
+    classes = Classes(modules)
     out: list[Violation] = []
     for port, binding in sorted(bindings.items()):
         if (problem := _binding_problem(binding, classes, known, context.tool_modules)) is not None:
@@ -926,7 +853,7 @@ def _function_at(info: ModuleInfo, line: int) -> str:
     return next((span.name for span in info.facts.function_spans if span.start <= line <= span.end_line), "")
 
 
-def _own_functions(classes: _Classes, adapter: _ClassKey) -> set[tuple[str, str]]:
+def _own_functions(classes: Classes, adapter: ClassKey) -> set[tuple[str, str]]:
     """``(module, function)`` of the implementation: the methods of the class and its scanned bases, what those call in
     their own module (transitively; a class called there brings all its methods), and that module's top-level code."""
     out: set[tuple[str, str]] = set()
@@ -952,20 +879,28 @@ def _own_functions(classes: _Classes, adapter: _ClassKey) -> set[tuple[str, str]
     return out
 
 
-def _shadow_notes(binding: PortBinding, classes: _Classes, tool_modules: Collection[str]) -> list[Violation]:
+def _implementation_functions(classes: Classes, found: Implementation) -> set[tuple[str, str]]:
+    """``(module, function)`` of the one implementation; a module that implements a port is wholly its implementation."""
+    if found.how == "module":
+        return {(found.name, span.name) for span in classes.modules[found.name].facts.function_spans} | {(found.name, "")}
+    adapter = classes.find(found.name)
+    return set() if adapter is None else _own_functions(classes, adapter)
+
+
+def _shadow_notes(binding: PortBinding, classes: Classes, tool_modules: Collection[str]) -> list[Violation]:
     """``port-shadow`` (#219), an observation: a function that uses an effect category the one implementation owns."""
     port = classes.find(binding.port)
-    found = _implementors(binding, port, classes, tool_modules) if port is not None else []
-    adapter = classes.find(found[0]) if found else None
-    if adapter is None:
+    found = implementations(binding, port, classes, tool_modules) if port is not None else []
+    if not found:
         return []
-    own = _own_functions(classes, adapter)
+    implementation = found[0].name
+    own = _implementation_functions(classes, found[0])
     used = {
         use.category for module in {module for module, _ in own} for use in classes.modules[module].facts.effect_uses
         if (module, _function_at(classes.modules[module], use.line)) in own
     }
     out = [
-        Violation(Rule.PORT_SHADOW, binding.port, f"`shadow` lists {category}, but {found[0]} uses no {category} effect the scan can see: nothing to compare")
+        Violation(Rule.PORT_SHADOW, binding.port, f"`shadow` lists {category}, but {implementation} uses no {category} effect the scan can see: nothing to compare")
         for category in binding.shadow if category not in used
     ]
     watched = used.intersection(binding.shadow)
@@ -984,7 +919,7 @@ def _shadow_notes(binding: PortBinding, classes: _Classes, tool_modules: Collect
     for (module, function, category), uses in reached.items():
         where = f"{function}()" if function else "module-level code"
         targets = ", ".join(sorted({use.target for use in uses}))
-        detail = f"{where} uses {category} ({targets}) outside {found[0]}, the one implementation of {binding.port}"
+        detail = f"{where} uses {category} ({targets}) outside {implementation}, the one implementation of {binding.port}"
         hint = " (go through the port, or list the module or function in this `port_binding`'s `shadow_allow`)"
         out.append(Violation(Rule.PORT_SHADOW, module, detail, min(use.line for use in uses), hint=hint))
     return sorted(out, key=lambda item: (item.subject, item.detail))

@@ -153,6 +153,18 @@ path = "src/arborescent/definition_facts.py"
 role = "source"
 
 [[packages.paths]]
+path = "src/arborescent/port_reader.py"
+role = "source"
+
+[[packages.paths]]
+path = "src/arborescent/port_record.py"
+role = "source"
+
+[[packages.paths]]
+path = "src/arborescent/port_rules.py"
+role = "source"
+
+[[packages.paths]]
 path = "src/arborescent/call_facts.py"
 role = "source"
 
@@ -543,6 +555,10 @@ role = "source"
 
 [[packages.paths]]
 path = "src/arborescent/cli_cycles.py"
+role = "source"
+
+[[packages.paths]]
+path = "src/arborescent/cli_ports.py"
 role = "source"
 
 [[packages.paths]]

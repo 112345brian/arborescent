@@ -143,6 +143,7 @@ arborescent discover     # list Python files that still need ring classification
 arborescent baseline     # record existing violations; future checks fail on new findings
 arborescent baseline report  # read-only: clusters, concentration and burn-down of the baseline
 arborescent selftest     # mutation-test native rules and fail if a rule stops firing
+arborescent ports        # list the ports (Protocols, abstract classes) and what implements them
 arborescent cycles       # import cycles, the edges to cut, and function-level imports that only break a cycle
 arborescent bench DIR…   # cold/warm timings of every engine on prepared codebases
 arborescent packages validate

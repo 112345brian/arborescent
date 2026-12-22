@@ -29,6 +29,7 @@ from .domain import (
     ModuleStatePolicy,
     Mutation,
     Policy,
+    PortBinding,
     Rule,
     in_unit,
     path_under,
@@ -173,6 +174,7 @@ def plan(
         skipped.append("circular-import: disabled by policy")
     for found, local_skipped in (
         _duplicate_mutations(policy, {name: paths[name] for name in scan.modules if name in paths}),
+        _port_discovery_mutations(policy, {name: paths[name] for name in scan.modules if name in paths}),
         _lazy_import_mutations(policy.lazy_import_rings, local_policies, paths, arbor_index),
     ):
         out.extend(found)
@@ -378,6 +380,26 @@ def _duplicate_mutations(policy: Policy, paths: Mapping[str, str]) -> tuple[list
         )
         out.append(Mutation(Rule.DUPLICATE_LOGIC, "one decision repeated with different calls", host, decisions))
     return out, []
+
+
+def _port_discovery_mutations(policy: Policy, paths: Mapping[str, str]) -> tuple[list[Mutation], list[str]]:
+    """Probe ``[ports]``: a new Protocol nobody implements, which also leaves the committed list out of date."""
+    setting = policy.ports
+    if setting is None:
+        return [], []
+    host = next((name for name in sorted(paths) if PortBinding(name).counts(name, "") and not paths[name].endswith("__init__.py")), None)
+    if host is None:
+        return [], [f"{Rule.PORT_BINDING}: no production module to put an unimplemented port beside"]
+    directory = paths[host].rpartition("/")[0]
+    new = (directory + "/" if directory else "") + "arborescent_probe_unimplemented.py"
+    content = (
+        "from typing import Protocol\n\n\nclass ArborescentProbeUnimplemented(Protocol):\n"
+        "    def arborescent_probe_unimplemented(self) -> None: ...\n"
+    )
+    probe = [Mutation(Rule.PORT_BINDING, "a new port that nothing implements", new, "", new_file=True, content=content)]
+    if setting.list_path is not None:
+        probe.append(Mutation(Rule.PORT_LIST_STALE, "a new port the list does not mention", new, "", new_file=True, content=content))
+    return probe, []
 
 
 def _module_state_mutations(
