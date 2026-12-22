@@ -89,6 +89,8 @@ is a second port (`ImportRewriter`); see `docs/migration-driver.md` for why LibC
 | `arborescent.port_reader` | `single` | domain |
 | `arborescent.port_record` | `single` | domain |
 | `arborescent.port_rules` | `single` | domain |
+| `arborescent.rust_port_reader` | `single` | domain |
+| `arborescent.rust_syntax` | `single` | domain |
 | `arborescent.rule_context` | `single` | domain |
 | `arborescent.purity_rules` | `single` | domain |
 | `arborescent.effect_import_rules` | `single` | domain |

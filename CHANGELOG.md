@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- `ports.rust` (opt-in) reads Rust crates too: every `trait` with a method is a port and every `impl` of it an
+  implementation, in the same list and under the same findings as Python's. No new dependency.
 - `[tool.arborescent.ports]` (opt-in) finds ports instead of needing each declared: a discovered port with no production
   implementation fails unless `ports.allow` gives a reason. `arborescent ports` writes a list of every port, its
   docstring and its implementations, and the new rule `port-list-stale` fails when the committed list is out of date.

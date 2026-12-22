@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
-__all__ = ["Implementation", "PortRecord", "render_ports"]
+__all__ = ["Implementation", "PortRecord", "PortSet", "render_ports"]
 
 
 @dataclass(frozen=True, order=True)
@@ -22,6 +23,16 @@ class PortRecord:
     path: str
     doc: str  # one line, "" when the code says nothing
     implementations: tuple[Implementation, ...] = ()
+
+
+@dataclass(frozen=True)
+class PortSet:
+    """What one reader found. ``resolve`` turns a name as a policy writes it into the reader's own name, ``None`` if unknown."""
+
+    records: tuple[PortRecord, ...]  # discovered ports and declared ones
+    resolve: Callable[[str], str | None]
+    declared: frozenset[str] = frozenset()  # names judged by a `port_binding` entry instead
+    problems: tuple[tuple[str, str], ...] = ()  # (path, why) of source that could not be read, so ports may be missing
 
 
 _HEADER = """# Ports

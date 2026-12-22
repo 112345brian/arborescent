@@ -30,6 +30,7 @@ from .domain import (
     Mutation,
     Policy,
     PortBinding,
+    PortDiscovery,
     Rule,
     in_unit,
     path_under,
@@ -48,6 +49,7 @@ from .path_exclusion import vendor_parent
 from .ports import PackageProbes
 from .purity_policy import PurityPolicy
 from .purity_probes import mixed_purity_mutations
+from .rust_port_reader import crate_roots
 
 
 class ScanView(Protocol):
@@ -59,6 +61,9 @@ class ScanView(Protocol):
 
     @property
     def paths(self) -> Mapping[str, str]: ...
+
+    @property
+    def rust_files(self) -> Mapping[str, str]: ...
 
     @property
     def known(self) -> frozenset[str]: ...
@@ -174,7 +179,7 @@ def plan(
         skipped.append("circular-import: disabled by policy")
     for found, local_skipped in (
         _duplicate_mutations(policy, {name: paths[name] for name in scan.modules if name in paths}),
-        _port_discovery_mutations(policy, {name: paths[name] for name in scan.modules if name in paths}),
+        _port_discovery_mutations(policy, {name: paths[name] for name in scan.modules if name in paths}, scan.rust_files),
         _lazy_import_mutations(policy.lazy_import_rings, local_policies, paths, arbor_index),
     ):
         out.extend(found)
@@ -382,14 +387,30 @@ def _duplicate_mutations(policy: Policy, paths: Mapping[str, str]) -> tuple[list
     return out, []
 
 
-def _port_discovery_mutations(policy: Policy, paths: Mapping[str, str]) -> tuple[list[Mutation], list[str]]:
+def _rust_port_mutations(setting: PortDiscovery, rust_files: Mapping[str, str]) -> list[Mutation]:
+    """A new trait nobody implements, appended to a crate root: a new file would not be part of the crate."""
+    roots = crate_roots(rust_files, setting.rust) if setting.rust else []
+    if not roots:
+        return []
+    root = roots[0][1]
+    content = "pub trait ArborescentProbeUnimplemented {\n    fn arborescent_probe_unimplemented(&self);\n}"
+    probe = [Mutation(Rule.PORT_BINDING, "a new trait that nothing implements", root, content)]
+    if setting.list_path is not None:
+        probe.append(Mutation(Rule.PORT_LIST_STALE, "a new trait the list does not mention", root, content))
+    return probe
+
+
+def _port_discovery_mutations(
+    policy: Policy, paths: Mapping[str, str], rust_files: Mapping[str, str]
+) -> tuple[list[Mutation], list[str]]:
     """Probe ``[ports]``: a new Protocol nobody implements, which also leaves the committed list out of date."""
     setting = policy.ports
     if setting is None:
         return [], []
+    rust = _rust_port_mutations(setting, rust_files)
     host = next((name for name in sorted(paths) if PortBinding(name).counts(name, "") and not paths[name].endswith("__init__.py")), None)
     if host is None:
-        return [], [f"{Rule.PORT_BINDING}: no production module to put an unimplemented port beside"]
+        return rust, [] if rust else [f"{Rule.PORT_BINDING}: no production module to put an unimplemented port beside"]
     directory = paths[host].rpartition("/")[0]
     new = (directory + "/" if directory else "") + "arborescent_probe_unimplemented.py"
     content = (
@@ -399,7 +420,7 @@ def _port_discovery_mutations(policy: Policy, paths: Mapping[str, str]) -> tuple
     probe = [Mutation(Rule.PORT_BINDING, "a new port that nothing implements", new, "", new_file=True, content=content)]
     if setting.list_path is not None:
         probe.append(Mutation(Rule.PORT_LIST_STALE, "a new port the list does not mention", new, "", new_file=True, content=content))
-    return probe, []
+    return probe + rust, []
 
 
 def _module_state_mutations(
